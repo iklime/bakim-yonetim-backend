@@ -13,7 +13,20 @@ import lombok.Setter;
 @Builder
 public class MlPredictionResponse {
 
+    private String status;
+    private String engine_id;
+    private String model_type;
+    private Double predicted_rul;
+    private Double rul_cycles;
+    private Double rul_days;
+    private String rulDays;
+    private String rmse_score;
     private Double ariza_olasiligi;
     private Boolean ariza_tahmini;
     private Double guven_skoru;
-}
+    private Double kalan_gun_tahmini;
+    private String risk_seviyesi;
+    private String recommendation;
+    private String buffer_status;
+    private String message;
+}

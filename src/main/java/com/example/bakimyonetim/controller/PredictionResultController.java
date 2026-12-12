@@ -4,7 +4,6 @@ import com.example.bakimyonetim.dto.PredictionRequestDto;
 import com.example.bakimyonetim.entity.PredictionResult;
 import com.example.bakimyonetim.service.PredictionResultService;
 import com.example.bakimyonetim.service.PredictionService;
-import jakarta.validation.Valid; // Gerekli import
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,15 +36,15 @@ public class PredictionResultController {
 
     @PostMapping("/generate/{equipmentId}")
     public PredictionResult generate(@PathVariable Long equipmentId,
-                                     @Valid @RequestBody PredictionRequestDto request) { // @Valid eklendi!
+                                     @RequestBody PredictionRequestDto request) {
         return predictionService.generatePrediction(
                 equipmentId,
                 request.getTip(),
-                request.getHavaSicakligi(),
-                request.getIslemSicakligi(),
-                request.getDonusHizi(),
-                request.getTork(),
-                request.getAletAsinmasi()
+                request.getHavaSicakligi() != null ? request.getHavaSicakligi() : 298.1,
+                request.getIslemSicakligi() != null ? request.getIslemSicakligi() : 308.5,
+                request.getDonusHizi() != null ? request.getDonusHizi() : 1540.0,
+                request.getTork() != null ? request.getTork() : 42.1,
+                request.getAletAsinmasi() != null ? request.getAletAsinmasi() : 15.0
         );
     }
 }

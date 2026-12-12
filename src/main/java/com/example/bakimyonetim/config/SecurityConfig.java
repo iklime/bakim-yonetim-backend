@@ -63,9 +63,11 @@ public class SecurityConfig {
                         // ------------------------------------------
 
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/api/equipment/*/qr-code").permitAll()
+                        .requestMatchers("/api/attachments/download/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/**").hasRole("ADMIN")
-                        .requestMatchers("/api/users/**").hasRole("ADMIN")
-                        .requestMatchers("/api/stock-items/**").hasAnyRole("ADMIN", "TEKNISYEN")
+                        .requestMatchers("/api/users/**").hasAnyRole("ADMIN", "SEF", "YONETICI")
+                        .requestMatchers("/api/stock-items/**").hasAnyRole("ADMIN", "TEKNISYEN", "SEF", "YONETICI")
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -79,7 +81,7 @@ public class SecurityConfig {
     public org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource() {
         org.springframework.web.cors.CorsConfiguration configuration = new org.springframework.web.cors.CorsConfiguration();
         configuration.setAllowedOrigins(java.util.List.of("http://localhost:5173"));
-        configuration.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(java.util.List.of("*"));
         configuration.setAllowCredentials(true);
 

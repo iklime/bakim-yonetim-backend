@@ -8,6 +8,8 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
+import com.example.bakimyonetim.enums.ReportStatus;
+
 @Repository
 public interface BreakdownReportRepository extends JpaRepository<BreakdownReport, Long> {
 
@@ -18,4 +20,6 @@ public interface BreakdownReportRepository extends JpaRepository<BreakdownReport
     @Query("SELECT b FROM BreakdownReport b WHERE b.bildiren.id = :kullaniciId")
     List<BreakdownReport> findByKullaniciId(@Param("kullaniciId") Long kullaniciId);
 
+
+    Long countByDurum(ReportStatus durum);
 }

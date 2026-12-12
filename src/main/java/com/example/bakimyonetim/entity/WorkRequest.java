@@ -5,6 +5,8 @@ import com.example.bakimyonetim.enums.WorkRequestStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -81,4 +83,12 @@ public class WorkRequest {
 
     @Column(name = "tamamlanma_tarihi")
     private LocalDateTime tamamlanmaTarihi;
+
+    @OneToMany
+    @JoinTable(
+        name = "work_request_attachments",
+        joinColumns = @JoinColumn(name = "work_request_id"),
+        inverseJoinColumns = @JoinColumn(name = "attachment_id")
+    )
+    private List<Attachment> ekler = new ArrayList<>();
 }

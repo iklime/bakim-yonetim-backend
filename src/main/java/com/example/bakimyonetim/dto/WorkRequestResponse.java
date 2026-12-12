@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Builder
@@ -28,4 +29,15 @@ public class WorkRequestResponse {
     private String retNedeni;
     private LocalDateTime olusturmaTarihi;
     private LocalDateTime tamamlanmaTarihi;
+    private List<UsedMaterialDto> usedMaterials;
+    private List<AttachmentDto> ekler;
+
+    @Getter
+    @Builder
+    public static class UsedMaterialDto {
+        private Long stockItemId;
+        private String parcaAdi;
+        private Integer kullanilanMiktar;
+        private String birim;
+    }
 }

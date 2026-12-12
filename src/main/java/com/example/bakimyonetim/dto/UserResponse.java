@@ -18,4 +18,5 @@ public class UserResponse {
     private Long departmentId;
     private String departmentAdi;
     private Boolean isActive;
+    private java.time.LocalDateTime olusturmaTarihi;
 }

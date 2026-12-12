@@ -6,12 +6,14 @@ import lombok.*;
 import java.time.LocalDate;
 
 @Data
+@EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 @Entity
 @Table(name = "periodic_check")
-public class PeriodicCheck {
+public class PeriodicCheck extends BaseEntity {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -43,7 +45,4 @@ public class PeriodicCheck {
 
     private String aciklama;
 
-    @Column(name = "is_active")
-    @Builder.Default
-    private Boolean isActive = true;
 }

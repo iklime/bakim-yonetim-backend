@@ -16,7 +16,9 @@ public class PeriodicCheckController {
     @Autowired
     private PeriodicCheckService periodicCheckService;
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI')")
+    // --- SENİN MEVCUT METODLARIN ---
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI', 'SEF')")
     @PostMapping
     public PeriodicCheckResponse create(@RequestBody PeriodicCheckRequest request) {
         return periodicCheckService.create(request);
@@ -37,9 +39,41 @@ public class PeriodicCheckController {
         return periodicCheckService.findDueSoon();
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI', 'SEF')")
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
         periodicCheckService.delete(id);
+    }
+
+    // --- BİTO'NUN YAZDIĞI YENİ EKLENEN METODLAR ---
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI', 'SEF')")
+    @PutMapping("/{id}")
+    public PeriodicCheckResponse update(@PathVariable Long id,
+                                        @RequestBody PeriodicCheckRequest request) {
+        return periodicCheckService.update(id, request);
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI', 'SEF')")
+    @PatchMapping("/{id}/toggle-active")
+    public PeriodicCheckResponse toggleActive(@PathVariable Long id,
+                                              @RequestParam Boolean isActive) {
+        return periodicCheckService.toggleActive(id, isActive);
+    }
+
+    @GetMapping("/equipment/{equipmentId}")
+    public List<PeriodicCheckResponse> getByEquipment(@PathVariable Long equipmentId) {
+        return periodicCheckService.findByEquipmentId(equipmentId);
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'YONETICI', 'TEKNISYEN', 'SEF')")
+    @PostMapping("/{id}/mark-completed")
+    public PeriodicCheckResponse markCompleted(@PathVariable Long id) {
+        return periodicCheckService.markAsCompleted(id);
+    }
+
+    @GetMapping("/sorumlu/{sorumluId}")
+    public List<PeriodicCheckResponse> getBySorumlu(@PathVariable Long sorumluId) {
+        return periodicCheckService.findBySorumluId(sorumluId);
     }
 }
