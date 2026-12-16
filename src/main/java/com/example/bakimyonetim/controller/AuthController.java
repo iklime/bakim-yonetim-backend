@@ -1,12 +1,8 @@
 package com.example.bakimyonetim.controller;
 
 import com.example.bakimyonetim.dto.AuthResponse;
-import com.example.bakimyonetim.dto.LoginRequest;
-import com.example.bakimyonetim.dto.RegisterRequest; // KENDİN OLUŞTURACAKSIN
-import com.example.bakimyonetim.service.AuthService; // KENDİN OLUŞTURACAKSIN
-import jakarta.validation.Valid;
+import com.example.bakimyonetim.service.AuthService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,22 +10,30 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/auth")
 public class AuthController {
 
-    // Artık Repository veya PasswordEncoder'ı Controller'da çağırmıyoruz!
-    // Tüm yükü AuthService'e devrediyoruz.
     @Autowired
     private AuthService authService;
 
-    @PostMapping("/register")
-    public ResponseEntity<String> register(@Valid @RequestBody RegisterRequest request) {
-        // Doğrudan Users entity'si değil, güvenli RegisterRequest DTO'su alıyoruz
-        authService.register(request);
-        return new ResponseEntity<>("Kullanıcı başarıyla kaydedildi.", HttpStatus.CREATED);
+    /**
+     * Adım 1 — Tezde tarif edilen 2 adımlı giriş mekanizması:
+     * Kullanıcı kurumsal kodunu gönderir.
+     * Sistemde kayıtlıysa, mailine 6 haneli OTP kodu gönderilir.
+     */
+    @PostMapping("/send-code")
+    public ResponseEntity<String> sendVerificationCode(@RequestParam String kullaniciKodu) {
+        authService.sendVerificationCode(kullaniciKodu);
+        return ResponseEntity.ok("Doğrulama kodu e-posta adresinize gönderildi.");
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        // Tüm kimlik doğrulama ve token üretme işi Servis'te yapılıyor
-        AuthResponse response = authService.login(request);
+    /**
+     * Adım 2 — Kullanıcı aldığı OTP kodunu doğrular.
+     * Kod eşleşirse JWT token döner ve giriş tamamlanır.
+     * Kod hatalıysa 500 hatası fırlatılır — frontend bunu hata mesajı olarak gösterir.
+     */
+    @PostMapping("/verify-code")
+    public ResponseEntity<AuthResponse> verifyCode(
+            @RequestParam String kullaniciKodu,
+            @RequestParam String kod) {
+        AuthResponse response = authService.verifyCode(kullaniciKodu, kod);
         return ResponseEntity.ok(response);
     }
 }

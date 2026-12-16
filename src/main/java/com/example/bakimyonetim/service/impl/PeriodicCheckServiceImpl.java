@@ -26,26 +26,62 @@ public class PeriodicCheckServiceImpl implements PeriodicCheckService {
 
     @Override
     public PeriodicCheckResponse create(PeriodicCheckRequest req) {
+        PeriodicCheck check = new PeriodicCheck();
+
         Equipment equipment = equipmentRepository.findById(req.getEquipmentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Ekipman bulunamadı: " + req.getEquipmentId()));
+        check.setEquipment(equipment);
+        check.setFactoryEntity(equipment.getFactoryEntity());
 
-        Users sorumlu = req.getSorumluId() != null
-                ? usersRepository.findById(req.getSorumluId()).orElse(null)
-                : null;
+        if (req.getSorumluId() != null) {
+            Users sorumlu = usersRepository.findById(req.getSorumluId()).orElse(null);
+            check.setSorumlu(sorumlu);
+        }
+
+        check.setFrequencyTime(req.getFrequencyTime());
+        check.setFrequencyType(req.getFrequencyType());
+        check.setSonBakimTarihi(req.getSonBakimTarihi());
+        check.setAciklama(req.getAciklama());
+        check.setIsActive(true);
 
         LocalDate baslangic = req.getSonBakimTarihi() != null ? req.getSonBakimTarihi() : LocalDate.now();
         LocalDate sonraki = hesaplaSonrakiTarih(baslangic, req.getFrequencyTime(), req.getFrequencyType());
+        check.setBirSonrakiBakimTarihi(sonraki);
 
-        PeriodicCheck check = PeriodicCheck.builder()
-                .factoryEntity(equipment.getFactoryEntity())
-                .equipment(equipment)
-                .sorumlu(sorumlu)
-                .frequencyTime(req.getFrequencyTime())
-                .frequencyType(req.getFrequencyType())
-                .sonBakimTarihi(req.getSonBakimTarihi())
-                .birSonrakiBakimTarihi(sonraki)
-                .aciklama(req.getAciklama())
-                .build();
+        return toResponse(periodicCheckRepository.save(check));
+    }
+
+    @Override
+    public PeriodicCheckResponse update(Long id, PeriodicCheckRequest req) {
+        PeriodicCheck check = periodicCheckRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Periyodik bakım planı bulunamadı: " + id));
+
+        // Ekipman değişirse kontrol et
+        if (!check.getEquipment().getId().equals(req.getEquipmentId())) {
+            Equipment equipment = equipmentRepository.findById(req.getEquipmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ekipman bulunamadı: " + req.getEquipmentId()));
+            check.setEquipment(equipment);
+            check.setFactoryEntity(equipment.getFactoryEntity());
+        }
+
+        // Sorumlu güncelle
+        if (req.getSorumluId() != null) {
+            Users sorumlu = usersRepository.findById(req.getSorumluId()).orElse(null);
+            check.setSorumlu(sorumlu);
+        } else {
+            check.setSorumlu(null);
+        }
+
+        // Diğer alanları güncelle
+        check.setFrequencyTime(req.getFrequencyTime());
+        check.setFrequencyType(req.getFrequencyType());
+        check.setSonBakimTarihi(req.getSonBakimTarihi());
+        check.setAciklama(req.getAciklama());
+
+        // Sonraki bakım tarihini yeniden hesapla
+        LocalDate baslangic = req.getSonBakimTarihi() != null ? req.getSonBakimTarihi() : LocalDate.now();
+        LocalDate sonraki = hesaplaSonrakiTarih(baslangic, req.getFrequencyTime(), req.getFrequencyType());
+        check.setBirSonrakiBakimTarihi(sonraki);
 
         return toResponse(periodicCheckRepository.save(check));
     }
@@ -83,7 +119,51 @@ public class PeriodicCheckServiceImpl implements PeriodicCheckService {
         periodicCheckRepository.deleteById(id);
     }
 
+    @Override
+    public PeriodicCheckResponse toggleActive(Long id, Boolean isActive) {
+        PeriodicCheck check = periodicCheckRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Periyodik bakım planı bulunamadı: " + id));
+        check.setIsActive(isActive);
+        return toResponse(periodicCheckRepository.save(check));
+    }
+
+    @Override
+    public List<PeriodicCheckResponse> findByEquipmentId(Long equipmentId) {
+        return periodicCheckRepository.findByEquipmentId(equipmentId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    public PeriodicCheckResponse markAsCompleted(Long id) {
+        PeriodicCheck check = periodicCheckRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Periyodik bakım planı bulunamadı: " + id));
+
+        check.setSonBakimTarihi(LocalDate.now());
+        LocalDate sonraki = hesaplaSonrakiTarih(LocalDate.now(), check.getFrequencyTime(), check.getFrequencyType());
+        check.setBirSonrakiBakimTarihi(sonraki);
+
+        return toResponse(periodicCheckRepository.save(check));
+    }
+
+    @Override
+    public List<PeriodicCheckResponse> findBySorumluId(Long sorumluId) {
+        return periodicCheckRepository.findBySorumluId(sorumluId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
     private PeriodicCheckResponse toResponse(PeriodicCheck pc) {
+        Integer kalanGunSayisi = null;
+        Boolean bakimZamaniGeldiMi = false;
+        
+        if (pc.getBirSonrakiBakimTarihi() != null) {
+            kalanGunSayisi = (int) java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), pc.getBirSonrakiBakimTarihi());
+            bakimZamaniGeldiMi = kalanGunSayisi <= 0;
+        }
+
         return PeriodicCheckResponse.builder()
                 .id(pc.getId())
                 .equipmentId(pc.getEquipment().getId())
@@ -96,6 +176,8 @@ public class PeriodicCheckServiceImpl implements PeriodicCheckService {
                 .birSonrakiBakimTarihi(pc.getBirSonrakiBakimTarihi())
                 .aciklama(pc.getAciklama())
                 .isActive(pc.getIsActive())
+                .kalanGunSayisi(kalanGunSayisi)
+                .bakimZamaniGeldiMi(bakimZamaniGeldiMi)
                 .build();
     }
 }

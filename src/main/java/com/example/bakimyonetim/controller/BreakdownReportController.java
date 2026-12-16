@@ -1,6 +1,7 @@
 package com.example.bakimyonetim.controller;
 
 import com.example.bakimyonetim.dto.BreakdownCloseRequest;
+import com.example.bakimyonetim.dto.BreakdownReportCreateRequest;
 import com.example.bakimyonetim.entity.BreakdownReport;
 import com.example.bakimyonetim.service.BreakdownReportService;
 import jakarta.validation.Valid; // Gerekli import
@@ -18,8 +19,9 @@ public class BreakdownReportController {
     private BreakdownReportService breakdownReportService;
 
     @PostMapping
-    public BreakdownReport create(@RequestBody BreakdownReport report) {
-        return breakdownReportService.save(report);
+    public BreakdownReport create(@Valid @RequestBody BreakdownReportCreateRequest request,
+                                  @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.bakimyonetim.entity.Users currentUser) {
+        return breakdownReportService.createReport(request, currentUser); // Serviste bu metoda yönlendiriyoruz
     }
 
     @GetMapping
@@ -33,9 +35,16 @@ public class BreakdownReportController {
     }
 
     @PreAuthorize("hasAnyRole('ADMIN', 'TEKNISYEN')")
+    @PostMapping("/{id}/start")
+    public BreakdownReport start(@PathVariable Long id,
+                                 @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.bakimyonetim.entity.Users currentUser) {
+        return breakdownReportService.startBreakdown(id, currentUser.getId());
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEKNISYEN')")
     @PostMapping("/{id}/close")
     public BreakdownReport close(@PathVariable Long id,
-                                 @Valid @RequestBody BreakdownCloseRequest request) { // @Valid eklendi!
+                                 @Valid @RequestBody BreakdownCloseRequest request) {
         return breakdownReportService.closeBreakdown(id, request);
     }
-}
+}

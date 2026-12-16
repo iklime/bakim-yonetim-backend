@@ -1,38 +1,43 @@
 package com.example.bakimyonetim.service.impl;
 
 import com.example.bakimyonetim.dto.DashboardSummaryResponse;
-import com.example.bakimyonetim.repository.MaintenanceRecordRepository;
+import com.example.bakimyonetim.repository.BreakdownReportRepository;
 import com.example.bakimyonetim.repository.PredictionResultRepository;
 import com.example.bakimyonetim.repository.StockItemRepository;
 import com.example.bakimyonetim.service.DashboardService;
-import lombok.RequiredArgsConstructor;
+import com.example.bakimyonetim.enums.ReportStatus;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
-@RequiredArgsConstructor
 public class DashboardServiceImpl implements DashboardService {
 
-    private final MaintenanceRecordRepository maintenanceRecordRepository;
-    private final StockItemRepository stockItemRepository;
-    private final PredictionResultRepository predictionResultRepository;
+    @Autowired
+    private BreakdownReportRepository breakdownRepository;
+
+    @Autowired
+    private StockItemRepository stockItemRepository;
+
+    @Autowired
+    private PredictionResultRepository predictionRepository;
+
 
     @Override
     public DashboardSummaryResponse getDashboardSummary() {
-        // Toplam bakım/arıza kayıt sayısı
-        long toplamBakim = maintenanceRecordRepository.count();
+        // 1. Toplam aktif arızaları say
+        // Not: Projendeki statü adına göre "AKTİF" kelimesini güncelleyebilirsin
+        Long aktifArizaSayisi = breakdownRepository.countByDurum(ReportStatus.ACIK);
 
-        // Stoğu kritik seviyede veya altında olan parça sayısı
-        long kritikStok = stockItemRepository.findAll().stream()
-                .filter(item -> item.getMiktar() <= item.getKritikSeviye())
-                .count();
+        // 2. Kritik stok seviyesine düşmüş veya altına inmiş malzemeleri say
+        Long kritikStokSayisi = stockItemRepository.countCriticalStockItems();
 
-        // Yüksek riskli yapay zeka tahmin sayısı
-        long yuksekRisk = predictionResultRepository.countByRiskSeviyesi("YÜKSEK");
+        // 3. Makine öğrenmesinden "YÜKSEK" veya "KRİTİK" risk seviyesi ile dönen güncel tahminleri say
+        Long yuksekRiskliMakineSayisi = predictionRepository.countByRiskSeviyesi("YÜKSEK") + predictionRepository.countByRiskSeviyesi("KRİTİK");
 
         return DashboardSummaryResponse.builder()
-                .toplamBakimKaydi(toplamBakim)
-                .kritikStokSayisi(kritikStok)
-                .yuksekRiskliTahminSayisi(yuksekRisk)
+                .toplamAktifAriza(aktifArizaSayisi != null ? aktifArizaSayisi : 0L)
+                .kritikStokMalzemeSayisi(kritikStokSayisi != null ? kritikStokSayisi : 0L)
+                .yuksekRiskliMakineSayisi(yuksekRiskliMakineSayisi != null ? yuksekRiskliMakineSayisi : 0L)
                 .build();
     }
 }

@@ -10,6 +10,8 @@ import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "breakdown_report")
@@ -75,8 +77,21 @@ public class BreakdownReport {
     @Column(name = "tamamlanma_tarihi")
     private LocalDateTime tamamlanmaTarihi;
 
+    @Column(name = "mudahale_baslangic_tarihi")
+    private LocalDateTime mudahaleBaslangicTarihi;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default
-    private ReportStatus durum = ReportStatus.ACIK; // Veya mevcut varsayılan durumun neyse
-}
+    private ReportStatus durum = ReportStatus.ACIK;
+
+    // Ekler (Fotoğraf / PDF) — WorkRequest ile aynı yapıda
+    @OneToMany
+    @JoinTable(
+        name = "breakdown_report_attachments",
+        joinColumns = @JoinColumn(name = "breakdown_report_id"),
+        inverseJoinColumns = @JoinColumn(name = "attachment_id")
+    )
+    @Builder.Default
+    private List<Attachment> ekler = new ArrayList<>();
+}

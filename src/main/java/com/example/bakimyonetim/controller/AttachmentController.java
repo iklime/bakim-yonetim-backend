@@ -1,6 +1,7 @@
 package com.example.bakimyonetim.controller;
 
 import com.example.bakimyonetim.entity.Attachment;
+import com.example.bakimyonetim.entity.Users;
 import com.example.bakimyonetim.service.FileStorageService;
 import com.example.bakimyonetim.service.impl.AttachmentServiceImpl;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +9,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -19,11 +21,12 @@ public class AttachmentController {
     private final AttachmentServiceImpl attachmentService;
     private final FileStorageService fileStorageService;
 
-    // Dosya Yükleme
+    // Dosya Yükleme — giriş yapan kullanıcının ID'si JWT'den alınır
     @PostMapping("/upload")
-    public ResponseEntity<Attachment> uploadFile(@RequestParam("file") MultipartFile file) {
-        // İleride Token'dan giriş yapan kullanıcının ID'si alınacak (Şimdilik 1L)
-        Attachment savedAttachment = attachmentService.uploadAttachment(file, 1L);
+    public ResponseEntity<Attachment> uploadFile(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal Users currentUser) {
+        Attachment savedAttachment = attachmentService.uploadAttachment(file, currentUser.getId());
         return ResponseEntity.ok(savedAttachment);
     }
 

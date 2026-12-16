@@ -42,6 +42,8 @@ public class EquipmentServiceImpl implements EquipmentService {
         mevcut.setPeriodDayLeft(equipment.getPeriodDayLeft());
         mevcut.setFactoryEntity(equipment.getFactoryEntity());
         mevcut.setDepartment(equipment.getDepartment());
+        mevcut.setTip(equipment.getTip());
+        mevcut.setKonum(equipment.getKonum());
         return equipmentRepository.save(mevcut);
     }
 

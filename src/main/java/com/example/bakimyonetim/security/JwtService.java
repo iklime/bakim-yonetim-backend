@@ -27,7 +27,7 @@ public class JwtService {
                 .subject(email)
                 .claim("rol", rol)
                 .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 60 * 10)) // 10 saat geçerli
+                .expiration(new Date(System.currentTimeMillis() + 1000L * 60 * 60 * 24 * 7)) // 7 gün geçerli
                 .signWith(getSigningKey()) // Modern JJWT standardı
                 .compact();
     }

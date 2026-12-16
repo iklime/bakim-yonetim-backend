@@ -1,88 +1,94 @@
 package com.example.bakimyonetim.service.impl;
 
 import com.example.bakimyonetim.dto.AuthResponse;
-import com.example.bakimyonetim.dto.LoginRequest;
-import com.example.bakimyonetim.dto.RegisterRequest;
-import com.example.bakimyonetim.entity.FactoryEntity;
 import com.example.bakimyonetim.entity.Users;
-import com.example.bakimyonetim.repository.FactoryEntityRepository;
 import com.example.bakimyonetim.repository.UsersRepository;
 import com.example.bakimyonetim.security.JwtService;
 import com.example.bakimyonetim.service.AuthService;
+import com.example.bakimyonetim.service.EmailService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
     private final UsersRepository usersRepository;
-    private final FactoryEntityRepository factoryEntityRepository;
-    private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
-    private final AuthenticationManager authenticationManager;
+    private final EmailService emailService;
 
+    /**
+     * Adım 1 — Tez mantığı (Bölüm 3.2):
+     * Kullanıcı kodu sistemde varsa rastgele 6 haneli OTP üretilir,
+     * veritabanına yazılır ve kullanıcının kayıtlı mail adresine gönderilir.
+     */
     @Override
-    @Transactional // İşlem sırasında hata olursa veritabanını geri alır (Rollback)
-    public void register(RegisterRequest request) {
+    @Transactional
+    public void sendVerificationCode(String kullaniciKodu) {
+        Users user = usersRepository.findByKullaniciKodu(kullaniciKodu)
+                .orElseThrow(() -> new RuntimeException(
+                        "'" + kullaniciKodu + "' kodlu kullanıcı sistemde bulunamadı."));
 
-        // 1. E-posta kullanımda mı kontrolü
-        if (usersRepository.findByEmail(request.getEmail()).isPresent()) {
-            throw new RuntimeException("Bu e-posta adresi zaten kullanılıyor.");
+        // Hesap aktif mi?
+        if (user.getIsActive() == null || !user.getIsActive()) {
+            throw new RuntimeException("Bu kullanıcı hesabı pasif durumdadır. Yöneticinizle iletişime geçiniz.");
         }
 
-        // 2. Tesis/Fabrika var mı kontrolü
-        FactoryEntity factory = factoryEntityRepository.findById(request.getEntityId())
-                .orElseThrow(() -> new RuntimeException("Belirtilen tesis bulunamadı."));
+        // Kriptografik olarak güvenli 6 haneli rastgele OTP üret
+        SecureRandom secureRandom = new SecureRandom();
+        String verificationCode = String.valueOf(secureRandom.nextInt(900000) + 100000);
 
-        // 3. Güvenli DTO'dan Veritabanı Entity'sine dönüşüm (Mapping)
-        // 3. Güvenli DTO'dan Veritabanı Entity'sine dönüşüm (Mapping)
-        Users newUser = new Users();
+        // OTP'yi ve 5 dakikalık geçerlilik süresini kaydet
+        user.setVerificationCode(verificationCode);
+        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(5));
+        usersRepository.save(user);
 
-// DEĞİŞEN KISIM: setentity_id yerine setFactoryEntity kullanıp doğrudan factory nesnesini veriyoruz
-        newUser.setFactoryEntity(factory);
-
-        newUser.setKullaniciKodu(request.getKullaniciKodu());
-        newUser.setAd(request.getAd());
-        newUser.setSoyad(request.getSoyad());
-        newUser.setEmail(request.getEmail());
-        newUser.setRol(request.getRol());
-        newUser.setIsActive(true);
-
-        // Şifreyi şifreleyerek kaydediyoruz
-        newUser.setSifre(passwordEncoder.encode(request.getSifre()));
-
-        // 4. Veritabanına kaydet
-        usersRepository.save(newUser);
+        // Kayıtlı e-posta adresine gönder
+        emailService.sendVerificationEmail(user.getEmail(), user.getAd(), verificationCode);
     }
 
+    /**
+     * Adım 2 — Tez mantığı (Bölüm 3.2):
+     * Kullanıcının girdiği OTP veritabanındaki değerle karşılaştırılır.
+     * Eşleşiyorsa OTP temizlenir ve JWT token üretilerek geri döndürülür.
+     * Eşleşmiyorsa RuntimeException fırlatılır — frontend'de hata mesajı gösterilir.
+     */
     @Override
-    public AuthResponse login(LoginRequest request) {
-        // 1. Spring Security ile kullanıcı doğrulaması (Email ve Şifre eşleşiyor mu?)
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getSifre())
-        );
+    @Transactional
+    public AuthResponse verifyCode(String kullaniciKodu, String kod) {
+        Users user = usersRepository.findByKullaniciKodu(kullaniciKodu)
+                .orElseThrow(() -> new RuntimeException(
+                        "'" + kullaniciKodu + "' kodlu kullanıcı sistemde bulunamadı."));
 
-        // 2. Doğrulama başarılıysa kullanıcıyı veritabanından getir
-        Users user = usersRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("Kullanıcı bulunamadı."));
+        // OTP eşleşme kontrolü
+        if (user.getVerificationCode() == null || !user.getVerificationCode().equals(kod)) {
+            throw new RuntimeException("Hatalı doğrulama kodu. Lütfen tekrar deneyiniz.");
+        }
 
-        // 3. JWT Token üret
+        // OTP süre (TTL) kontrolü
+        if (user.getVerificationCodeExpiry() == null || LocalDateTime.now().isAfter(user.getVerificationCodeExpiry())) {
+            throw new RuntimeException("Doğrulama kodunun süresi dolmuş. Lütfen yeni bir kod isteyiniz.");
+        }
+
+        // Güvenlik: Kullanılan OTP'yi hemen temizle (tek kullanımlık)
+        user.setVerificationCode(null);
+        user.setVerificationCodeExpiry(null);
+        usersRepository.save(user);
+
+        // JWT token üret ve AuthResponse döndür
         String token = jwtService.generateToken(user.getEmail(), user.getRol().name());
 
-        // 4. İsim ve Soyismi birleştir
-        String adSoyad = user.getAd() + " " + user.getSoyad();
-
-        // 5. Yanıtı dön
         return AuthResponse.builder()
                 .token(token)
                 .email(user.getEmail())
-                .adSoyad(adSoyad)
+                .adSoyad(user.getAd() + " " + user.getSoyad())
                 .role(user.getRol())
+                .id(user.getId())
+                .departmentId(user.getDepartment() != null ? user.getDepartment().getId() : null)
                 .build();
     }
 }

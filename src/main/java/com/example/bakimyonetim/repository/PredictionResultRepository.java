@@ -10,12 +10,13 @@ import java.util.List;
 
 @Repository
 public interface PredictionResultRepository extends JpaRepository<PredictionResult, Long> {
-
-    // Makine koduna göre tahminleri tarihe göre azalan sırada getiren sorgu
-    @Query("SELECT p FROM PredictionResult p WHERE p.makineKodu = :makineKodu ORDER BY p.olusturmaTarihi DESC")
-    List<PredictionResult> findByMakineKoduOrderByOlusturmaTarihiDesc(@Param("makineKodu") String makineKodu);
-
-    // Risk seviyesine göre sayım yapan sorgu
-    @Query("SELECT COUNT(p) FROM PredictionResult p WHERE p.riskSeviyesi = :riskSeviyesi")
+    // ✅ DÜZELTILMIŞ: Equipment ID'sine göre sorgu
+    @Query("SELECT p FROM PredictionResult p WHERE p.equipment.id = :equipmentId ORDER BY p.olusturmaTarihi DESC")
+    List<PredictionResult> findByEquipmentIdOrderByOlusturmaTarihiDesc(@Param("equipmentId") Long equipmentId);
+    // Risk seviyesine göre sayım yapan sorgu (Sadece her makinenin EN SON tahminini hesaba katarak sayar)
+    @Query("SELECT COUNT(DISTINCT p.equipment.id) FROM PredictionResult p WHERE p.riskSeviyesi = :riskSeviyesi AND p.id IN (SELECT MAX(p2.id) FROM PredictionResult p2 GROUP BY p2.equipment.id)")
     long countByRiskSeviyesi(@Param("riskSeviyesi") String riskSeviyesi);
+    // Belirli bir makineye ait yüksek riskli tahminler
+    @Query("SELECT p FROM PredictionResult p WHERE p.equipment.id = :equipmentId AND p.riskSeviyesi = 'YÜKSEK' ORDER BY p.olusturmaTarihi DESC")
+    List<PredictionResult> findHighRiskPredictions(@Param("equipmentId") Long equipmentId);
 }

@@ -7,6 +7,7 @@ import com.example.bakimyonetim.enums.NotificationType;
 import com.example.bakimyonetim.exception.ResourceNotFoundException;
 import com.example.bakimyonetim.exception.UnauthorizedActionException;
 import com.example.bakimyonetim.repository.NotificationRepository;
+import com.example.bakimyonetim.repository.UsersRepository;
 import com.example.bakimyonetim.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,9 @@ public class NotificationServiceImpl implements NotificationService {
     @Autowired
     private NotificationRepository notificationRepository;
 
+    @Autowired
+    private UsersRepository usersRepository;
+
     @Override
     public void create(Users kullanici, NotificationType tip, String baslik, String mesaj, String ilgiliKayitTipi, Long ilgiliKayitId) {
         Notification notification = Notification.builder()
@@ -31,6 +35,15 @@ public class NotificationServiceImpl implements NotificationService {
                 .ilgiliKayitId(ilgiliKayitId)
                 .build();
         notificationRepository.save(notification);
+    }
+
+    @Override
+    public void createForRoleAndDepartment(com.example.bakimyonetim.enums.UserRole role, Long departmentId, NotificationType tip, String baslik, String mesaj, String ilgiliKayitTipi, Long ilgiliKayitId) {
+        if (departmentId == null) return;
+        List<Users> users = usersRepository.findByRolAndDepartmentId(role, departmentId);
+        for (Users user : users) {
+            create(user, tip, baslik, mesaj, ilgiliKayitTipi, ilgiliKayitId);
+        }
     }
 
     @Override

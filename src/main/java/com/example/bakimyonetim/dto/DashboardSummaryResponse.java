@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class DashboardSummaryResponse {
-    private long toplamBakimKaydi;
-    private long kritikStokSayisi;
-    private long yuksekRiskliTahminSayisi;
+    private Long toplamAktifAriza;
+    private Long kritikStokMalzemeSayisi;
+    private Long yuksekRiskliMakineSayisi;
 }

@@ -18,4 +18,6 @@ public class AuthResponse {
     private String email;
     private String adSoyad; // Frontend'in kullanıcıyı karşılaması için profesyonel dokunuş
     private UserRole role;   // String yerine Enum kullanarak tip güvenliği sağlıyoruz
+    private Long id;
+    private Long departmentId;
 }
