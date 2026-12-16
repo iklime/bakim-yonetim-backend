@@ -73,8 +73,8 @@ public class ReportController {
         // Not: findAll() yerine tarih arası bir metod varsa onu kullanın, şimdilik findAll'u filtreleyelim:
         List<BreakdownReport> arizalar = breakdownReportRepository.findAll().stream()
                 .filter(b -> b.getOlusturmaTarihi() != null &&
-                             b.getOlusturmaTarihi().isAfter(baslangic) &&
-                             b.getOlusturmaTarihi().isBefore(bitis))
+                             !b.getOlusturmaTarihi().isBefore(baslangic) &&
+                             !b.getOlusturmaTarihi().isAfter(bitis))
                 .toList();
 
         // Servisi çağır ve Excel verisini al
