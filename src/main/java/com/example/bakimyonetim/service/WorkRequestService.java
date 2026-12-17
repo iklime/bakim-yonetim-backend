@@ -14,6 +14,8 @@ public interface WorkRequestService {
     WorkRequestResponse approve(Long id, String aciklama, Users user);
     WorkRequestResponse approveWithStock(Long id, WorkRequestApprovalWithStockRequest request, Users user);
 
+    WorkRequestResponse take(Long id, Users user);
+
     WorkRequestResponse complete(Long id, String aciklama, Users user);
     WorkRequestResponse completeWithStock(Long id, WorkRequestApprovalWithStockRequest request, Users user);
 
