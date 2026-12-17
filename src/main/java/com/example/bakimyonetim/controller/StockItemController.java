@@ -8,7 +8,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.bakimyonetim.entity.Users;
+import com.example.bakimyonetim.enums.UserRole;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -49,8 +53,18 @@ public class StockItemController {
         return stockItemService.findById(id);
     }
 
+    // Kart düzenleme: ADMIN, TEKNISYEN, SEF, YONETICI (SecurityConfig).
+    // Miktarı AZALTMAK bir stok çıkışıdır ve yalnızca TEKNISYEN (veya ADMIN) yapabilir.
     @PutMapping("/{id}")
-    public StockItem update(@PathVariable Long id, @Valid @RequestBody StockItem stockItem) {
+    public StockItem update(@PathVariable Long id, @Valid @RequestBody StockItem stockItem,
+                            @AuthenticationPrincipal Users currentUser) {
+        StockItem mevcut = stockItemService.findById(id);
+        boolean azaltma = stockItem.getMiktar() != null && mevcut.getMiktar() != null
+                && stockItem.getMiktar() < mevcut.getMiktar();
+        boolean yetkili = currentUser.getRol() == UserRole.TEKNISYEN || currentUser.getRol() == UserRole.ADMIN;
+        if (azaltma && !yetkili) {
+            throw new AccessDeniedException("Stoktan düşüm (çıkış) işlemini yalnızca teknisyen yapabilir.");
+        }
         return stockItemService.update(id, stockItem);
     }
 
@@ -59,4 +73,4 @@ public class StockItemController {
     public void delete(@PathVariable Long id) {
         stockItemService.delete(id);
     }
-}
+}

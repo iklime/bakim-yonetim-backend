@@ -11,6 +11,7 @@ import com.example.bakimyonetim.service.WorkRequestService;
 import com.example.bakimyonetim.service.StockMovementService;
 import com.example.bakimyonetim.service.StockItemService;
 import com.example.bakimyonetim.service.NotificationService;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
@@ -118,241 +119,205 @@ public class WorkRequestServiceImpl implements WorkRequestService {
     public WorkRequestResponse findByIdForUser(Long id, Users user) {
         return toResponse(findAccessible(id, user));
     }
-    /**
-     * ENHANCED: Approval with stock management
-     * Department Head approves and optionally deducts materials
-     */
+    // ═══════════════════════════════════════════════════════════════════════
+    // ONAY AKIŞI VE ROL KURALLARI
+    //   BEKLEMEDE                  → SEF onaylar/reddeder        → SEF_ONAYLADI
+    //   SEF_ONAYLADI               → YONETICI onaylar/reddeder   → YONETICI_ONAYLADI
+    //   YONETICI_ONAYLADI          → TEKNISYEN "Üstüme Al"       → BAKIMDA
+    //   BAKIMDA / GERI_GONDERILDI  → İşi alan TEKNISYEN tamamlar → ISTEK_SAHIBI_ONAY_BEKLIYOR
+    //   ISTEK_SAHIBI_ONAY_BEKLIYOR → OPERATOR onaylar / geri gönderir → TAMAMLANDI / TEKNISYENE_GERI_GONDERILDI
+    // Stok düşümü yalnızca TEKNISYEN'in tamamlama adımında yapılır.
+    // ADMIN, sistem kilitlenmesin diye her aşamada işlem yapabilir.
+    // Yetkisiz rol → AccessDeniedException (403).
+    // ═══════════════════════════════════════════════════════════════════════
+
     @Override
     @Transactional
     public WorkRequestResponse approveWithStock(Long id, WorkRequestApprovalWithStockRequest request, Users user) {
-        WorkRequest workReq = findAccessible(id, user);
-        LocalDateTime now = LocalDateTime.now();
-        if (workReq.getDurum() == WorkRequestStatus.BEKLEMEDE) {
-            validateSefAccess(workReq, user);
-            workReq.setDurum(WorkRequestStatus.SEF_ONAYLADI);
-            workReq.setSefOnayTarihi(now);
-            record(workReq, user, "SEF", "ONAY", request.getAciklama());
-
-            if (workReq.getDepartment() != null) {
-                notificationService.createForRoleAndDepartment(UserRole.YONETICI, workReq.getDepartment().getId(), NotificationType.IS_ISTEGI, 
-                    "İş İsteği Yönetici Onayı", "Şef onayından geçen iş isteği sizin onayınızı bekliyor.", "WORK_REQUEST", workReq.getId());
-            }
-
-            // Process materials if provided
-            if (request.getMaterialsUsed() != null && !request.getMaterialsUsed().isEmpty()) {
-                processMaterialUsage(workReq, request.getMaterialsUsed(), user);
-            }
-        } else if (workReq.getDurum() == WorkRequestStatus.SEF_ONAYLADI) {
-            validateYoneticiAccess(workReq, user);
-            
-            // OTO-ATAMA
-            assignTechnicianIfNeeded(workReq);
-            workReq.setDurum(WorkRequestStatus.BAKIMDA);
-            workReq.setYoneticiOnayTarihi(now);
-            record(workReq, user, "YONETICI", "ONAY", request.getAciklama());
-            
-            if (workReq.getBakimGorevlisi() != null) {
-                notificationService.create(workReq.getBakimGorevlisi(), NotificationType.IS_ISTEGI, 
-                    "Yeni Bakım Görevi", "Size atanmış yeni bir bakım görevi var.", "WORK_REQUEST", workReq.getId());
-            }
-        } else {
-            throw new RuntimeException("Bu iş isteği bu aşamada onaylanamaz.");
+        if (request.getMaterialsUsed() != null && !request.getMaterialsUsed().isEmpty()) {
+            throw new AccessDeniedException("Stok düşümü yalnızca bakımı tamamlayan teknisyen tarafından yapılabilir.");
         }
-        return toResponse(workRequestRepository.save(workReq));
+        return approve(id, request.getAciklama(), user);
     }
-    
-    private void assignTechnicianIfNeeded(WorkRequest workReq) {
-        if (workReq.getBakimGorevlisi() == null) {
-            List<Users> teknisyenler = usersRepository.findByRolAndFactoryEntityId(com.example.bakimyonetim.enums.UserRole.TEKNISYEN, workReq.getFactoryEntity().getId());
-            if (teknisyenler.isEmpty()) {
-                throw new RuntimeException("Bu tesiste görevlendirilebilecek hiçbir teknisyen bulunamadı. Lütfen sisteme en az bir teknisyen ekleyin.");
-            }
-            Users enMusaitTeknisyen = teknisyenler.get(0);
-            int minIsSayisi = Integer.MAX_VALUE;
-            List<WorkRequestStatus> aktifDurumlar = java.util.List.of(WorkRequestStatus.BAKIMDA, WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI);
-            for (Users t : teknisyenler) {
-                int isSayisi = workRequestRepository.countByBakimGorevlisiIdAndDurumIn(t.getId(), aktifDurumlar);
-                if (isSayisi < minIsSayisi) {
-                    minIsSayisi = isSayisi;
-                    enMusaitTeknisyen = t;
-                }
-            }
-            workReq.setBakimGorevlisi(enMusaitTeknisyen);
-        }
-    }
-    /**
-     * Original approval method (without stock)
-     */
+
     @Override
     @Transactional
     public WorkRequestResponse approve(Long id, String aciklama, Users user) {
         WorkRequest request = findAccessible(id, user);
+        Users current = reload(user);
         LocalDateTime now = LocalDateTime.now();
+
         if (request.getDurum() == WorkRequestStatus.BEKLEMEDE) {
-            validateSefAccess(request, user);
+            requireSef(request, current);
             request.setDurum(WorkRequestStatus.SEF_ONAYLADI);
             request.setSefOnayTarihi(now);
-            record(request, user, "SEF", "ONAY", aciklama);
+            record(request, current, "SEF", "ONAY", aciklama);
 
             if (request.getDepartment() != null) {
-                notificationService.createForRoleAndDepartment(UserRole.YONETICI, request.getDepartment().getId(), NotificationType.IS_ISTEGI, 
+                notificationService.createForRoleAndDepartment(UserRole.YONETICI, request.getDepartment().getId(), NotificationType.IS_ISTEGI,
                     "İş İsteği Yönetici Onayı", "Şef onayından geçen iş isteği sizin onayınızı bekliyor.", "WORK_REQUEST", request.getId());
             }
         } else if (request.getDurum() == WorkRequestStatus.SEF_ONAYLADI) {
-            validateYoneticiAccess(request, user);
-            
-            // OTO-ATAMA
-            assignTechnicianIfNeeded(request);
-            request.setDurum(WorkRequestStatus.BAKIMDA);
+            requireYonetici(request, current);
+            request.setDurum(WorkRequestStatus.YONETICI_ONAYLADI);
             request.setYoneticiOnayTarihi(now);
-            record(request, user, "YONETICI", "ONAY", aciklama);
-            
-            if (request.getBakimGorevlisi() != null) {
-                notificationService.create(request.getBakimGorevlisi(), NotificationType.IS_ISTEGI, 
-                    "Yeni Bakım Görevi", "Size atanmış yeni bir bakım görevi var.", "WORK_REQUEST", request.getId());
-            }
+            record(request, current, "YONETICI", "ONAY", aciklama);
+            notifyTechnicians(request);
         } else {
-            throw new RuntimeException("Bu iş isteği bu aşamada onaylanamaz.");
+            throw new RuntimeException("Bu iş isteği '" + request.getDurum() + "' durumunda olduğu için onaylanamaz.");
         }
         return toResponse(workRequestRepository.save(request));
     }
+
     /**
-     * ENHANCED: Complete with stock management
-     * Technician completes work and deducts materials
+     * "Üstüme Al": Yönetici onayından geçen işi bir teknisyen kendi üzerine alır.
      */
+    @Override
+    @Transactional
+    public WorkRequestResponse take(Long id, Users user) {
+        WorkRequest request = findAccessible(id, user);
+        Users current = reload(user);
+        requireRole(current, UserRole.TEKNISYEN, "İşi yalnızca teknisyen üstüne alabilir.");
+
+        if (request.getDurum() != WorkRequestStatus.YONETICI_ONAYLADI) {
+            throw new RuntimeException("Yalnızca yönetici onayından geçmiş iş isteği üstlenilebilir. Mevcut durum: " + request.getDurum());
+        }
+        // Talep açılırken belirli bir teknisyen seçildiyse işi yalnızca o alabilir
+        if (!isAdmin(current) && request.getBakimGorevlisi() != null
+                && !request.getBakimGorevlisi().getId().equals(current.getId())) {
+            throw new AccessDeniedException("Bu iş başka bir teknisyene atanmış.");
+        }
+
+        if (!isAdmin(current) || request.getBakimGorevlisi() == null) {
+            request.setBakimGorevlisi(current);
+        }
+        request.setDurum(WorkRequestStatus.BAKIMDA);
+        record(request, current, "TEKNISYEN", "USTLEN", null);
+
+        notificationService.create(request.getOlusturan(), NotificationType.IS_ISTEGI,
+            "İş İsteğiniz Bakıma Alındı", "Talebiniz bir teknisyen tarafından üstlenildi.", "WORK_REQUEST", request.getId());
+
+        return toResponse(workRequestRepository.save(request));
+    }
+
     @Override
     @Transactional
     public WorkRequestResponse completeWithStock(Long id, WorkRequestApprovalWithStockRequest request, Users user) {
         WorkRequest workReq = findAccessible(id, user);
+        Users current = reload(user);
+        markCompleted(workReq, current, request.getAciklama());
 
-        if (workReq.getDurum() != WorkRequestStatus.BAKIMDA &&
-                workReq.getDurum() != WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI) {
-            throw new RuntimeException("Yalnızca bakımda olan iş isteği tamamlanabilir.");
-        }
-
-        requireUser(workReq.getBakimGorevlisi(), user, "İş isteğini yalnızca atanan bakım görevlisi tamamlayabilir.");
-
-        workReq.setDurum(WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR);
-        workReq.setTeknisyenTamamlanmaTarihi(LocalDateTime.now());
-        record(workReq, user, "TEKNISYEN", "TAMAMLA", request.getAciklama());
-
-        notificationService.create(workReq.getOlusturan(), NotificationType.IS_ISTEGI, 
-            "İş İsteği Tamamlandı", "Talebiniz teknisyen tarafından tamamlandı, onayınızı bekliyor.", "WORK_REQUEST", workReq.getId());
-
-        // Process materials used during maintenance
+        // Bakım sırasında kullanılan malzemeler — stok düşümü yalnızca burada
         if (request.getMaterialsUsed() != null && !request.getMaterialsUsed().isEmpty()) {
-            processMaterialUsage(workReq, request.getMaterialsUsed(), user);
+            processMaterialUsage(workReq, request.getMaterialsUsed(), current);
         }
-
         return toResponse(workRequestRepository.save(workReq));
     }
-    /**
-     * Original complete method (without stock)
-     */
+
     @Override
     @Transactional
     public WorkRequestResponse complete(Long id, String aciklama, Users user) {
         WorkRequest request = findAccessible(id, user);
-        if (request.getDurum() != WorkRequestStatus.BAKIMDA &&
-                request.getDurum() != WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI)
-            throw new RuntimeException("Yalnızca bakımda olan iş isteği tamamlanabilir.");
-
-        requireUser(request.getBakimGorevlisi(), user, "İş isteğini yalnızca atanan bakım görevlisi tamamlayabilir.");
-        request.setDurum(WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR);
-        request.setTeknisyenTamamlanmaTarihi(LocalDateTime.now());
-        record(request, user, "TEKNISYEN", "TAMAMLA", aciklama);
-        
-        notificationService.create(request.getOlusturan(), NotificationType.IS_ISTEGI, 
-            "İş İsteği Tamamlandı", "Talebiniz teknisyen tarafından tamamlandı, onayınızı bekliyor.", "WORK_REQUEST", request.getId());
-            
+        markCompleted(request, reload(user), aciklama);
         return toResponse(workRequestRepository.save(request));
     }
-    /**
-     * ENHANCED: Confirm completion with stock management
-     * Requester confirms and final stock adjustment
-     */
+
+    private void markCompleted(WorkRequest request, Users current, String aciklama) {
+        requireRole(current, UserRole.TEKNISYEN, "Bakımı yalnızca teknisyen tamamlayabilir.");
+        if (request.getDurum() != WorkRequestStatus.BAKIMDA &&
+                request.getDurum() != WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI) {
+            throw new RuntimeException("Yalnızca bakımda olan iş isteği tamamlanabilir.");
+        }
+        if (!isAdmin(current) && (request.getBakimGorevlisi() == null
+                || !request.getBakimGorevlisi().getId().equals(current.getId()))) {
+            throw new AccessDeniedException("Bakımı yalnızca işi üstüne alan teknisyen tamamlayabilir.");
+        }
+        request.setDurum(WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR);
+        request.setTeknisyenTamamlanmaTarihi(LocalDateTime.now());
+        record(request, current, "TEKNISYEN", "TAMAMLA", aciklama);
+
+        if (request.getDepartment() != null) {
+            notificationService.createForRoleAndDepartment(UserRole.OPERATOR, request.getDepartment().getId(), NotificationType.IS_ISTEGI,
+                "Bakım Tamamlandı", "Bakımı tamamlanan iş isteği onayınızı bekliyor.", "WORK_REQUEST", request.getId());
+        }
+    }
+
     @Override
     @Transactional
     public WorkRequestResponse confirmCompletionWithStock(Long id, WorkRequestApprovalWithStockRequest request, Users user) {
-        WorkRequest workReq = findAccessible(id, user);
-
-        if (workReq.getDurum() != WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR) {
-            throw new RuntimeException("Talep sahibi onayı beklenmiyor.");
-        }
-
-        requireUser(workReq.getOlusturan(), user, "İş isteğini yalnızca talep sahibi kapatabilir.");
-
-        LocalDateTime now = LocalDateTime.now();
-        workReq.setDurum(WorkRequestStatus.TAMAMLANDI);
-        workReq.setIstekSahibiOnayTarihi(now);
-        workReq.setTamamlanmaTarihi(now);
-        record(workReq, user, "ISTEK_SAHIBI", "ONAY", request.getAciklama());
-
-        // Final material processing if any additional materials were noted
         if (request.getMaterialsUsed() != null && !request.getMaterialsUsed().isEmpty()) {
-            processMaterialUsage(workReq, request.getMaterialsUsed(), user);
+            throw new AccessDeniedException("Stok düşümü yalnızca bakımı tamamlayan teknisyen tarafından yapılabilir.");
         }
-
-        return toResponse(workRequestRepository.save(workReq));
+        return confirmCompletion(id, request.getAciklama(), user);
     }
-    /**
-     * Original confirm completion method (without stock)
-     */
+
     @Override
     @Transactional
     public WorkRequestResponse confirmCompletion(Long id, String aciklama, Users user) {
         WorkRequest request = findAccessible(id, user);
-        if (request.getDurum() != WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR)
-            throw new RuntimeException("Talep sahibi onayı beklenmiyor.");
+        Users current = reload(user);
+        if (request.getDurum() != WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR) {
+            throw new RuntimeException("Bu iş isteği tamamlanma onayı beklemiyor.");
+        }
+        requireOperator(request, current);
 
-        requireUser(request.getOlusturan(), user, "İş isteğini yalnızca talep sahibi kapatabilir.");
         LocalDateTime now = LocalDateTime.now();
         request.setDurum(WorkRequestStatus.TAMAMLANDI);
         request.setIstekSahibiOnayTarihi(now);
         request.setTamamlanmaTarihi(now);
-        record(request, user, "ISTEK_SAHIBI", "ONAY", aciklama);
+        record(request, current, "ISTEK_SAHIBI", "ONAY", aciklama);
         return toResponse(workRequestRepository.save(request));
     }
+
     @Override
     @Transactional
     public WorkRequestResponse rejectOrReturn(Long id, String aciklama, Users user) {
         WorkRequest request = findAccessible(id, user);
+        Users current = reload(user);
 
-        // Kapalı veya reddedilmiş iş istekleri tekrar işleme alınamaz
-        if (request.getDurum() == WorkRequestStatus.TAMAMLANDI
-                || request.getDurum() == WorkRequestStatus.REDDEDILDI) {
-            throw new RuntimeException(
-                    "Bu iş isteği zaten '" + request.getDurum() + "' durumunda. Üzerinde işlem yapılamaz.");
-        }
-
-        if (request.getDurum() == WorkRequestStatus.ISTEK_SAHIBI_ONAY_BEKLIYOR) {
-            requireUser(request.getOlusturan(), user, "İş isteğini yalnızca talep sahibi geri gönderebilir.");
-            request.setDurum(WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI);
-            record(request, user, "ISTEK_SAHIBI", "GERI_GONDER", aciklama);
-        } else {
-            String stage;
-            if (request.getDurum() == WorkRequestStatus.BEKLEMEDE) {
-                validateSefAccess(request, user);
-                stage = "SEF";
-            } else if (request.getDurum() == WorkRequestStatus.SEF_ONAYLADI) {
-                validateYoneticiAccess(request, user);
-                stage = "YONETICI";
-            } else if (request.getDurum() == WorkRequestStatus.BAKIMDA
-                    || request.getDurum() == WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI) {
-                requireUser(request.getBakimGorevlisi(), user, "Bu iş isteğini yalnızca atanan bakım görevlisi reddedebilir.");
-                stage = "TEKNISYEN";
-            } else {
-                throw new RuntimeException("Bu iş isteği '" + request.getDurum() + "' durumunda olduğu için reddedilemez.");
+        switch (request.getDurum()) {
+            case ISTEK_SAHIBI_ONAY_BEKLIYOR -> {
+                requireOperator(request, current);
+                request.setDurum(WorkRequestStatus.TEKNISYENE_GERI_GONDERILDI);
+                record(request, current, "ISTEK_SAHIBI", "GERI_GONDER", aciklama);
+                if (request.getBakimGorevlisi() != null) {
+                    notificationService.create(request.getBakimGorevlisi(), NotificationType.IS_ISTEGI,
+                        "İş Geri Gönderildi", "Tamamladığınız iş operatör tarafından geri gönderildi.", "WORK_REQUEST", request.getId());
+                }
             }
-            request.setDurum(WorkRequestStatus.REDDEDILDI);
-            request.setRetNedeni(aciklama);
-            record(request, user, stage, "RED", aciklama);
-
-            notificationService.create(request.getOlusturan(), NotificationType.IS_ISTEGI,
-                "İş İsteğiniz Reddedildi", "İş isteğiniz " + stage + " aşamasında reddedildi.", "WORK_REQUEST", request.getId());
+            case BEKLEMEDE, SEF_ONAYLADI -> {
+                String stage;
+                if (request.getDurum() == WorkRequestStatus.BEKLEMEDE) {
+                    requireSef(request, current);
+                    stage = "SEF";
+                } else {
+                    requireYonetici(request, current);
+                    stage = "YONETICI";
+                }
+                request.setDurum(WorkRequestStatus.REDDEDILDI);
+                request.setRetNedeni(aciklama);
+                record(request, current, stage, "RED", aciklama);
+                notificationService.create(request.getOlusturan(), NotificationType.IS_ISTEGI,
+                    "İş İsteğiniz Reddedildi", "İş isteğiniz " + stage + " aşamasında reddedildi.", "WORK_REQUEST", request.getId());
+            }
+            default -> throw new RuntimeException(
+                    "Bu iş isteği '" + request.getDurum() + "' durumunda olduğu için reddedilemez veya geri gönderilemez.");
         }
         return toResponse(workRequestRepository.save(request));
     }
+
+    private void notifyTechnicians(WorkRequest request) {
+        if (request.getBakimGorevlisi() != null) {
+            notificationService.create(request.getBakimGorevlisi(), NotificationType.IS_ISTEGI,
+                "Yeni Bakım Görevi", "Size atanmış iş isteği onaylandı. 'Üstüme Al' ile başlayabilirsiniz.", "WORK_REQUEST", request.getId());
+            return;
+        }
+        for (Users t : usersRepository.findByRolAndFactoryEntityId(UserRole.TEKNISYEN, request.getFactoryEntity().getId())) {
+            notificationService.create(t, NotificationType.IS_ISTEGI,
+                "Yeni Bakım Görevi", "Onaylanan bir iş isteği teknisyen bekliyor: " + request.getKonu(), "WORK_REQUEST", request.getId());
+        }
+    }
+
     /**
      * CORE LOGIC: Process material usage and update stock levels
      */
@@ -433,41 +398,55 @@ public class WorkRequestServiceImpl implements WorkRequestService {
             throw new RuntimeException("Bu iş isteğine erişim yetkiniz yok.");
         return request;
     }
-    private void requireUser(Users responsible, Users current, String message) {
-        // ADMIN her zaman işlemi gerçekleştirebilir (şef/yönetici atanmamış durumda sistem kilitlenmesin)
-        boolean isAdmin = current.getRol() == UserRole.ADMIN;
-        if (isAdmin) return;
-        if (responsible == null || !responsible.getId().equals(current.getId()))
-            throw new RuntimeException(message);
+    private Users reload(Users user) {
+        return usersRepository.findById(user.getId()).orElseThrow();
     }
 
-    private void validateSefAccess(WorkRequest request, Users currentDetached) {
-        Users current = usersRepository.findById(currentDetached.getId()).orElseThrow();
-        if (current.getRol() == UserRole.ADMIN) return;
-        if (request.getSef() != null && request.getSef().getId().equals(current.getId())) return;
-        
-        if (current.getRol() == UserRole.SEF && 
-            current.getDepartment() != null && 
-            request.getDepartment() != null && 
-            current.getDepartment().getId().equals(request.getDepartment().getId())) {
-            return;
+    private boolean isAdmin(Users user) {
+        return user.getRol() == UserRole.ADMIN;
+    }
+
+    private void requireRole(Users current, UserRole role, String message) {
+        if (!isAdmin(current) && current.getRol() != role) {
+            throw new AccessDeniedException(message);
         }
-        throw new RuntimeException("Bu iş isteğini yalnızca ilgili bölümün şefi onaylayabilir.");
     }
 
-    private void validateYoneticiAccess(WorkRequest request, Users currentDetached) {
-        Users current = usersRepository.findById(currentDetached.getId()).orElseThrow();
-        if (current.getRol() == UserRole.ADMIN) return;
-        if (request.getYonetici() != null && request.getYonetici().getId().equals(current.getId())) return;
+    private boolean sameDepartment(WorkRequest request, Users current) {
+        return current.getDepartment() != null && request.getDepartment() != null
+                && current.getDepartment().getId().equals(request.getDepartment().getId());
+    }
 
-        if (current.getRol() == UserRole.YONETICI && 
-            current.getDepartment() != null && 
-            request.getDepartment() != null && 
-            current.getDepartment().getId().equals(request.getDepartment().getId())) {
-            return;
+    /** İlk onay: yalnızca SEF rolü; talebe atanmış şef ya da talebin bölümündeki şef. */
+    private void requireSef(WorkRequest request, Users current) {
+        requireRole(current, UserRole.SEF, "İlk onayı yalnızca şef verebilir.");
+        if (isAdmin(current)) return;
+        boolean assigned = request.getSef() != null && request.getSef().getId().equals(current.getId());
+        if (!assigned && !sameDepartment(request, current)) {
+            throw new AccessDeniedException("Bu iş isteğini yalnızca ilgili bölümün şefi onaylayabilir.");
         }
-        throw new RuntimeException("Bu iş isteğini yalnızca ilgili bölümün yöneticisi onaylayabilir.");
     }
+
+    /** İkinci onay: yalnızca YONETICI rolü; talebe atanmış yönetici ya da talebin bölümündeki yönetici. */
+    private void requireYonetici(WorkRequest request, Users current) {
+        requireRole(current, UserRole.YONETICI, "İkinci onayı yalnızca yönetici verebilir.");
+        if (isAdmin(current)) return;
+        boolean assigned = request.getYonetici() != null && request.getYonetici().getId().equals(current.getId());
+        if (!assigned && !sameDepartment(request, current)) {
+            throw new AccessDeniedException("Bu iş isteğini yalnızca ilgili bölümün yöneticisi onaylayabilir.");
+        }
+    }
+
+    /** Tamamlanan işin onayı: yalnızca OPERATOR rolü; talebi açan operatör ya da talebin bölümündeki operatör. */
+    private void requireOperator(WorkRequest request, Users current) {
+        requireRole(current, UserRole.OPERATOR, "Tamamlanan işi yalnızca operatör onaylayabilir veya geri gönderebilir.");
+        if (isAdmin(current)) return;
+        boolean creator = request.getOlusturan() != null && request.getOlusturan().getId().equals(current.getId());
+        if (!creator && !sameDepartment(request, current)) {
+            throw new AccessDeniedException("Bu iş isteğini yalnızca ilgili bölümün operatörü onaylayabilir.");
+        }
+    }
+
     private void record(WorkRequest request, Users user, String stage, String action, String description) {
         WorkRequestApproval log = new WorkRequestApproval();
         log.setWorkRequest(request);
